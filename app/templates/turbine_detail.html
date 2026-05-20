@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}{{ turbine.name }} - WindGuard AI{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{{ url_for('dashboard.index') }}">Dashboard</a></li>
+        <li class="breadcrumb-item active">{{ turbine.name }}</li>
+    </ol>
+</nav>
+
+<!-- Turbine Header -->
+<div class="row g-3 mb-4">
+    <div class="col-md-8">
+        <div class="card bg-dark border-secondary">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h3>
+                            <i class="fas fa-wind me-2 text-info"></i>{{ turbine.name }}
+                        </h3>
+                        <p class="text-muted mb-1">
+                            <i class="fas fa-map-marker-alt me-1"></i> {{ turbine.location or 'Location not set' }}
+                        </p>
+                        {% if turbine.last_maintenance %}
+                        <p class="text-muted mb-0">
+                            <i class="fas fa-wrench me-1"></i> Last maintenance: {{ turbine.last_maintenance.strftime('%Y-%m-%d') }}
+                        </p>
+                        {% endif %}
+                    </div>
+                    <div class="text-end">
+                        <span class="badge severity-{{ turbine.status|lower }} fs-6 px-3 py-2">{{ turbine.status }}</span>
+                        <br>
+                        <a href="{{ url_for('dashboard.analyze') }}?turbine_id={{ turbine.id }}" class="btn btn-sm btn-info mt-2">
+                            <i class="fas fa-wave-square me-1"></i> Run Analysis
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card bg-dark border-secondary h-100">
+            <div class="card-header">Sensors</div>
+            <div class="card-body p-0">
+                <ul class="list-group list-group-flush">
+                    {% for sensor in sensors %}
+                    <li class="list-group-item bg-dark border-secondary d-flex justify-content-between">
+                        <span>{{ sensor.name }}</span>
+                        <span class="badge bg-{{ 'success' if sensor.is_active else 'secondary' }}">
+                            {{ 'Active' if sensor.is_active else 'Offline' }}
+                        </span>
+                    </li>
+                    {% endfor %}
+                    {% if not sensors %}
+                    <li class="list-group-item bg-dark border-secondary text-muted text-center">No sensors configured</li>
+                    {% endif %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Analysis History -->
+<div class="card bg-dark border-secondary mb-4">
+    <div class="card-header d-flex justify-content-between">
+        <span><i class="fas fa-history me-2"></i>Analysis History</span>
+        <span class="badge bg-info">{{ analyses|length }} records</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-dark table-hover mb-0">
+                <thead>
+                    <tr><th>Time</th><th>Fault Type</th><th>Severity</th><th>Anomaly Score</th><th>Confidence</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                    {% for analysis in analyses %}
+                    <tr>
+                        <td>{{ analysis.timestamp.strftime('%Y-%m-%d %H:%M') if analysis.timestamp else '-' }}</td>
+                        <td>{{ analysis.fault_type or 'Normal' }}</td>
+                        <td><span class="badge severity-{{ (analysis.severity_level or 'normal')|lower }}">{{ analysis.severity_level or 'Normal' }}</span></td>
+                        <td>{{ "%.1f%%"|format((analysis.anomaly_score or 0) * 100) }}</td>
+                        <td>{{ "%.1f%%"|format((analysis.fault_confidence or 0) * 100) }}</td>
+                        <td><a href="{{ url_for('dashboard.analysis_detail', analysis_id=analysis.id) }}" class="btn btn-sm btn-outline-info">View</a></td>
+                    </tr>
+                    {% endfor %}
+                    {% if not analyses %}
+                    <tr><td colspan="6" class="text-center text-muted py-3">No analyses yet</td></tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Active Tasks -->
+<div class="card bg-dark border-secondary">
+    <div class="card-header"><i class="fas fa-clipboard-list me-2"></i>Tasks for this Turbine</div>
+    <div class="card-body p-0">
+        <table class="table table-dark table-hover mb-0">
+            <thead>
+                <tr><th>Title</th><th>Assigned To</th><th>Status</th><th>Priority</th><th>Created</th></tr>
+            </thead>
+            <tbody>
+                {% for task in tasks %}
+                <tr>
+                    <td>{{ task.title }}</td>
+                    <td>{{ task.assigned_worker.name if task.assigned_worker else 'Unassigned' }}</td>
+                    <td><span class="badge bg-{{ 'success' if task.status == 'Completed' else 'info' if task.status == 'In Progress' else 'secondary' }}">{{ task.status }}</span></td>
+                    <td>{{ task.priority or '-' }}</td>
+                    <td>{{ task.created_at.strftime('%Y-%m-%d') if task.created_at else '-' }}</td>
+                </tr>
+                {% endfor %}
+                {% if not tasks %}
+                <tr><td colspan="5" class="text-center text-muted py-3">No tasks</td></tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if analyses %}
+<div class="card bg-dark border-secondary mt-4">
+    <div class="card-header"><i class="fas fa-chart-line me-2"></i>Feature Trends</div>
+    <div class="card-body">
+        <canvas id="trendChart" height="250"></canvas>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if analyses %}
+<script>
+const analyses = {{ analyses | map(attribute='to_dict') | list | tojson }};
+const ctx = document.getElementById('trendChart').getContext('2d');
+const labels = analyses.map(a => a.timestamp ? new Date(a.timestamp).toLocaleDateString() : '').reverse();
+const scores = analyses.map(a => (a.anomaly_score || 0) * 100).reverse();
+new Chart(ctx, {
+    type: 'line',
+    data: {
+        labels: labels,
+        datasets: [{
+            label: 'Anomaly Score (%)',
+            data: scores,
+            borderColor: '#0dcaf0',
+            backgroundColor: 'rgba(13,202,240,0.1)',
+            fill: true,
+            tension: 0.3
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: { legend: { labels: { color: '#adb5bd' } } },
+        scales: {
+            x: { ticks: { color: '#adb5bd' }, grid: { color: '#333' } },
+            y: { ticks: { color: '#adb5bd' }, grid: { color: '#333' }, min: 0, max: 100 }
+        }
+    }
+});
+</script>
+{% endif %}
+{% endblock %}

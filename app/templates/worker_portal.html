@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Worker Portal - WindGuard AI{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0"><i class="fas fa-hard-hat me-2 text-warning"></i>Worker Portal</h4>
+    <div>
+        <span class="badge bg-{{ 'success' if current_user.is_available else 'warning' }} fs-6">
+            {{ 'Available' if current_user.is_available else 'On Task' }}
+        </span>
+        {% if unread_count > 0 %}
+        <span class="badge bg-danger ms-2">{{ unread_count }} unread</span>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Active Task Card -->
+{% if active_task %}
+<div class="card bg-dark border-{{ 'danger' if active_task.severity in ['Danger', 'Critical'] else 'warning' if active_task.severity in ['Alert', 'Watch'] else 'info' }} mb-4">
+    <div class="card-header bg-{{ 'danger' if active_task.severity in ['Danger', 'Critical'] else 'warning' if active_task.severity in ['Alert', 'Watch'] else 'info' }} bg-opacity-25">
+        <div class="d-flex justify-content-between align-items-center">
+            <span><i class="fas fa-clipboard-check me-2"></i><strong>Current Assigned Task</strong></span>
+            <span class="badge bg-{{ 'danger' if active_task.severity in ['Danger', 'Critical'] else 'warning' }}">{{ active_task.severity or 'N/A' }}</span>
+        </div>
+    </div>
+    <div class="card-body">
+        <h5>{{ active_task.title }}</h5>
+        <div class="row g-2 mb-3">
+            <div class="col-6">
+                <small class="text-muted d-block">Turbine</small>
+                <strong>{{ active_task.turbine.name if active_task.turbine else 'N/A' }}</strong>
+            </div>
+            <div class="col-6">
+                <small class="text-muted d-block">Fault Type</small>
+                <strong>{{ active_task.fault_type or 'N/A' }}</strong>
+            </div>
+            <div class="col-6">
+                <small class="text-muted d-block">Priority</small>
+                <strong class="text-uppercase">{{ active_task.priority or 'N/A' }}</strong>
+            </div>
+            <div class="col-6">
+                <small class="text-muted d-block">Status</small>
+                <span class="badge bg-{{ 'info' if active_task.status == 'In Progress' else 'secondary' }}">{{ active_task.status }}</span>
+            </div>
+        </div>
+
+        {% if analysis %}
+        <div class="border border-secondary rounded p-3 mb-3">
+            <h6 class="text-info"><i class="fas fa-robot me-1"></i> AI Diagnosis</h6>
+            <p>{{ analysis.diagnosis_summary }}</p>
+
+            {% set causes = [] %}
+            {% if analysis.likely_causes %}
+            {% set causes = analysis.likely_causes | default('[]', true) %}
+            {% endif %}
+
+            <h6 class="text-warning mt-2"><i class="fas fa-search me-1"></i> Likely Causes</h6>
+            <ul class="small mb-2">
+                {% for cause in (causes if causes is iterable and causes is not string else []) %}
+                <li>{{ cause }}</li>
+                {% endfor %}
+            </ul>
+
+            {% set actions = [] %}
+            {% if analysis.recommended_actions %}
+            {% set actions = analysis.recommended_actions | default('[]', true) %}
+            {% endif %}
+
+            <h6 class="text-success mt-2"><i class="fas fa-tools me-1"></i> Recommended Actions</h6>
+            <ol class="small mb-0">
+                {% for action in (actions if actions is iterable and actions is not string else []) %}
+                <li>{{ action }}</li>
+                {% endfor %}
+            </ol>
+        </div>
+        {% endif %}
+
+        <!-- Status Update -->
+        <form action="{{ url_for('worker.update_task', task_id=active_task.id) }}" method="POST">
+            <div class="mb-3">
+                <label class="form-label">Update Notes</label>
+                <textarea name="notes" class="form-control" rows="2" placeholder="Add any notes about the work..."></textarea>
+            </div>
+            <div class="d-flex gap-2">
+                {% if active_task.status == 'Assigned' %}
+                <button type="submit" name="status" value="In Progress" class="btn btn-info flex-fill">
+                    <i class="fas fa-play me-1"></i> Start Working
+                </button>
+                {% endif %}
+                {% if active_task.status in ['Assigned', 'In Progress'] %}
+                <button type="submit" name="status" value="Completed" class="btn btn-success flex-fill">
+                    <i class="fas fa-check me-1"></i> Mark Complete
+                </button>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+{% else %}
+<div class="card bg-dark border-success mb-4">
+    <div class="card-body text-center py-5">
+        <i class="fas fa-check-circle fa-3x text-success mb-3"></i>
+        <h5>No Active Tasks</h5>
+        <p class="text-muted">You don't have any assigned tasks right now. Stand by for assignments.</p>
+    </div>
+</div>
+{% endif %}
+
+<!-- Notifications -->
+<div class="card bg-dark border-secondary mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="fas fa-bell me-2"></i>Notifications</span>
+        {% if unread_count > 0 %}
+        <form action="{{ url_for('worker.read_all_notifications') }}" method="POST" class="d-inline">
+            <button type="submit" class="btn btn-sm btn-outline-secondary">Mark All Read</button>
+        </form>
+        {% endif %}
+    </div>
+    <div class="card-body p-0">
+        <div class="list-group list-group-flush">
+            {% for notif in notifications %}
+            <div class="list-group-item bg-dark border-secondary {{ 'border-start border-3 border-info' if not notif.is_read else '' }}">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <i class="fas fa-{{ 'exclamation-triangle text-warning' if notif.notification_type == 'fault_alert' else 'clipboard-list text-info' if notif.notification_type == 'task_assigned' else 'info-circle text-muted' }} me-2"></i>
+                        {{ notif.message }}
+                    </div>
+                    <small class="text-muted ms-2 text-nowrap">{{ notif.created_at.strftime('%H:%M') if notif.created_at else '' }}</small>
+                </div>
+            </div>
+            {% endfor %}
+            {% if not notifications %}
+            <div class="list-group-item bg-dark border-secondary text-center text-muted py-3">No notifications</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Task History -->
+{% if past_tasks %}
+<div class="card bg-dark border-secondary">
+    <div class="card-header"><i class="fas fa-history me-2"></i>Completed Tasks</div>
+    <div class="card-body p-0">
+        <table class="table table-dark table-sm mb-0">
+            <thead><tr><th>Task</th><th>Turbine</th><th>Completed</th></tr></thead>
+            <tbody>
+                {% for task in past_tasks %}
+                <tr>
+                    <td>{{ task.title }}</td>
+                    <td>{{ task.turbine.name if task.turbine else '-' }}</td>
+                    <td>{{ task.completed_at.strftime('%Y-%m-%d') if task.completed_at else '-' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+setInterval(async () => {
+    try {
+        const resp = await fetch('/api/notifications/{{ current_user.id }}?unread_only=true');
+        const data = await resp.json();
+        if (data.length > {{ unread_count }}) {
+            location.reload();
+        }
+    } catch(e) {}
+}, 15000);
+</script>
+{% endblock %}

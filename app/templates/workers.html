@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Workers - WindGuard AI{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{{ url_for('dashboard.index') }}">Dashboard</a></li>
+        <li class="breadcrumb-item active">Worker Management</li>
+    </ol>
+</nav>
+
+<div class="row g-3">
+    <!-- Worker Cards -->
+    <div class="col-lg-8">
+        <div class="card bg-dark border-secondary">
+            <div class="card-header">
+                <i class="fas fa-users me-2"></i>Field Workers
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    {% for worker in workers %}
+                    {% if worker.role == 'field_worker' %}
+                    <div class="col-md-6">
+                        <div class="card bg-dark border-{{ 'success' if worker.is_available else 'warning' }}">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <h6 class="mb-1">
+                                            <i class="fas fa-user-circle me-1 text-{{ 'success' if worker.is_available else 'warning' }}"></i>
+                                            {{ worker.name }}
+                                        </h6>
+                                        <small class="text-muted d-block">{{ worker.specialization or 'General Technician' }}</small>
+                                        <small class="text-muted"><i class="fas fa-envelope me-1"></i>{{ worker.email }}</small>
+                                    </div>
+                                    <span class="badge bg-{{ 'success' if worker.is_available else 'warning' }}">
+                                        {{ 'Available' if worker.is_available else 'Busy' }}
+                                    </span>
+                                </div>
+                                {% set active = worker.active_task %}
+                                {% if active %}
+                                <div class="mt-2 p-2 border border-secondary rounded small">
+                                    <strong>Current Task:</strong> {{ active.title }}<br>
+                                    <span class="badge severity-{{ (active.severity or 'normal')|lower }} mt-1">{{ active.severity }}</span>
+                                    <span class="badge bg-info mt-1">{{ active.status }}</span>
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Open Tasks -->
+    <div class="col-lg-4">
+        <div class="card bg-dark border-secondary">
+            <div class="card-header"><i class="fas fa-clipboard-list me-2"></i>Unassigned Tasks</div>
+            <div class="card-body p-0">
+                <div class="list-group list-group-flush">
+                    {% for task in tasks %}
+                    {% if not task.assigned_worker_id %}
+                    <div class="list-group-item bg-dark border-secondary">
+                        <h6 class="mb-1">{{ task.title }}</h6>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="badge severity-{{ (task.severity or 'normal')|lower }}">{{ task.severity }}</span>
+                            <select class="form-select form-select-sm" style="width: auto;" onchange="assignTask({{ task.id }}, this.value)">
+                                <option value="">Assign to...</option>
+                                {% for worker in workers %}
+                                {% if worker.role == 'field_worker' and worker.is_available %}
+                                <option value="{{ worker.id }}">{{ worker.name }}</option>
+                                {% endif %}
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Admin List -->
+        <div class="card bg-dark border-secondary mt-3">
+            <div class="card-header"><i class="fas fa-user-shield me-2"></i>Administrators</div>
+            <div class="card-body p-0">
+                <ul class="list-group list-group-flush">
+                    {% for worker in workers %}
+                    {% if worker.role == 'office_admin' %}
+                    <li class="list-group-item bg-dark border-secondary">
+                        <i class="fas fa-user-tie me-2 text-info"></i>{{ worker.name }}
+                        <small class="text-muted d-block">{{ worker.email }}</small>
+                    </li>
+                    {% endif %}
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function assignTask(taskId, workerId) {
+    if (!workerId) return;
+    const resp = await fetch('/api/tasks/' + taskId, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({assigned_worker_id: parseInt(workerId)})
+    });
+    if (resp.ok) location.reload();
+}
+</script>
+{% endblock %}

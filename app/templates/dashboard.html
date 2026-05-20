@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - WindGuard AI{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0"><i class="fas fa-tachometer-alt me-2 text-info"></i>Operations Dashboard</h4>
+    <button class="btn btn-sm btn-outline-info" onclick="refreshDashboard()">
+        <i class="fas fa-sync-alt me-1"></i> Refresh
+    </button>
+</div>
+
+<!-- Stats Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card stat-card bg-dark border-info">
+            <div class="card-body text-center">
+                <i class="fas fa-wind fa-2x text-info mb-2"></i>
+                <h2 class="mb-0" id="stat-turbines">{{ stats.total_turbines }}</h2>
+                <small class="text-muted">Total Turbines</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card stat-card bg-dark border-danger">
+            <div class="card-body text-center">
+                <i class="fas fa-exclamation-triangle fa-2x text-danger mb-2"></i>
+                <h2 class="mb-0" id="stat-faults">{{ stats.active_faults }}</h2>
+                <small class="text-muted">Active Faults</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card stat-card bg-dark border-warning">
+            <div class="card-body text-center">
+                <i class="fas fa-tasks fa-2x text-warning mb-2"></i>
+                <h2 class="mb-0" id="stat-tasks">{{ stats.open_tasks }}</h2>
+                <small class="text-muted">Open Tasks</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card stat-card bg-dark border-success">
+            <div class="card-body text-center">
+                <i class="fas fa-user-check fa-2x text-success mb-2"></i>
+                <h2 class="mb-0" id="stat-workers">{{ stats.available_workers }}</h2>
+                <small class="text-muted">Available Workers</small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <!-- Turbine Grid -->
+    <div class="col-lg-7">
+        <div class="card bg-dark border-secondary h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="fas fa-th me-2"></i>Turbine Fleet Status</span>
+            </div>
+            <div class="card-body">
+                <div class="row g-2" id="turbine-grid">
+                    {% for turbine in turbines %}
+                    <div class="col-6 col-md-4">
+                        <a href="{{ url_for('dashboard.turbine_detail', turbine_id=turbine.id) }}" class="text-decoration-none">
+                            <div class="card turbine-card border-{{ 'success' if turbine.status == 'Normal' else 'warning' if turbine.status == 'Watch' else 'danger' }}">
+                                <div class="card-body text-center py-3">
+                                    <i class="fas fa-wind fa-2x mb-2 text-{{ 'success' if turbine.status == 'Normal' else 'warning' if turbine.status == 'Watch' else 'danger' }}"></i>
+                                    <h6 class="mb-1">{{ turbine.name }}</h6>
+                                    <span class="badge bg-{{ 'success' if turbine.status == 'Normal' else 'warning' if turbine.status == 'Watch' else 'danger' }}">
+                                        {{ turbine.status }}
+                                    </span>
+                                    <div class="small text-muted mt-1">{{ turbine.location }}</div>
+                                </div>
+                            </div>
+                        </a>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Fault Alerts -->
+    <div class="col-lg-5">
+        <div class="card bg-dark border-secondary h-100">
+            <div class="card-header">
+                <i class="fas fa-bell me-2"></i>Recent Fault Alerts
+            </div>
+            <div class="card-body p-0">
+                <div class="list-group list-group-flush" id="fault-alerts">
+                    {% if recent_analyses %}
+                    {% for analysis in recent_analyses %}
+                    <a href="{{ url_for('dashboard.analysis_detail', analysis_id=analysis.id) }}"
+                       class="list-group-item list-group-item-action bg-dark border-secondary">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <h6 class="mb-1">
+                                    <span class="badge severity-{{ analysis.severity_level|lower }} me-1">{{ analysis.severity_level }}</span>
+                                    {{ analysis.fault_type }}
+                                </h6>
+                                <small class="text-muted">
+                                    Turbine: {{ analysis.turbine.name if analysis.turbine else 'N/A' }} |
+                                    Score: {{ "%.1f"|format(analysis.anomaly_score * 100) }}%
+                                </small>
+                            </div>
+                            <small class="text-muted">{{ analysis.timestamp.strftime('%H:%M') if analysis.timestamp else '' }}</small>
+                        </div>
+                    </a>
+                    {% endfor %}
+                    {% else %}
+                    <div class="list-group-item bg-dark border-secondary text-center text-muted py-4">
+                        <i class="fas fa-check-circle fa-2x mb-2 text-success"></i>
+                        <p class="mb-0">No active fault alerts</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mt-2">
+    <div class="col-md-6">
+        <div class="card bg-dark border-secondary">
+            <div class="card-header"><i class="fas fa-chart-pie me-2"></i>Severity Distribution</div>
+            <div class="card-body">
+                <canvas id="severityChart" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card bg-dark border-secondary">
+            <div class="card-header"><i class="fas fa-users me-2"></i>Worker Status</div>
+            <div class="card-body p-0">
+                <table class="table table-dark table-hover mb-0">
+                    <thead>
+                        <tr><th>Name</th><th>Specialization</th><th>Status</th><th>Action</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for worker in workers %}
+                        <tr>
+                            <td>{{ worker.name }}</td>
+                            <td><small class="text-muted">{{ worker.specialization or '-' }}</small></td>
+                            <td>
+                                {% if worker.is_available %}
+                                <span class="badge bg-success">Available</span>
+                                {% else %}
+                                <span class="badge bg-warning">Busy</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if worker.is_available %}
+                                <button class="btn btn-sm btn-outline-info assign-worker-btn" data-worker-id="{{ worker.id }}">
+                                    Assign
+                                </button>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Open Tasks -->
+<div class="row g-3 mt-2">
+    <div class="col-12">
+        <div class="card bg-dark border-secondary">
+            <div class="card-header d-flex justify-content-between">
+                <span><i class="fas fa-clipboard-list me-2"></i>Active Tasks</span>
+                <span class="badge bg-warning">{{ tasks|length }}</span>
+            </div>
+            <div class="card-body p-0">
+                <table class="table table-dark table-hover mb-0">
+                    <thead>
+                        <tr><th>#</th><th>Title</th><th>Turbine</th><th>Severity</th><th>Assigned To</th><th>Status</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for task in tasks %}
+                        <tr>
+                            <td>{{ task.id }}</td>
+                            <td>{{ task.title }}</td>
+                            <td>{{ task.turbine.name if task.turbine else '-' }}</td>
+                            <td><span class="badge severity-{{ (task.severity or 'normal')|lower }}">{{ task.severity or '-' }}</span></td>
+                            <td>{{ task.assigned_worker.name if task.assigned_worker else '<em>Unassigned</em>'|safe }}</td>
+                            <td><span class="badge bg-{{ 'info' if task.status == 'In Progress' else 'secondary' }}">{{ task.status }}</span></td>
+                        </tr>
+                        {% endfor %}
+                        {% if not tasks %}
+                        <tr><td colspan="6" class="text-center text-muted py-3">No active tasks</td></tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

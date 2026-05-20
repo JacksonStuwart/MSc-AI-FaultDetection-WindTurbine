@@ -1,0 +1,333 @@
+{% extends "base.html" %}
+{% block title %}Signal Analysis - WindGuard AI{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{{ url_for('dashboard.index') }}">Dashboard</a></li>
+        <li class="breadcrumb-item active">Signal Analysis</li>
+    </ol>
+</nav>
+
+{% if mode == 'upload' %}
+<!-- Upload Mode -->
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="card bg-dark border-secondary">
+            <div class="card-header"><i class="fas fa-upload me-2"></i>Upload Signal Data</div>
+            <div class="card-body">
+                <form id="upload-form">
+                    <div class="mb-3">
+                        <label class="form-label">Turbine</label>
+                        <select class="form-select" id="turbine-select">
+                            {% for t in turbines %}
+                            <option value="{{ t.id }}">{{ t.name }} - {{ t.location }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Signal CSV File</label>
+                        <input type="file" class="form-control" id="signal-file" accept=".csv">
+                        <div class="form-text">CSV with columns: RMS, Peak, Kurtosis, CrestFactor</div>
+                    </div>
+                    <button type="submit" class="btn btn-info w-100">
+                        <i class="fas fa-wave-square me-2"></i> Analyze Signal
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card bg-dark border-secondary">
+            <div class="card-header"><i class="fas fa-play-circle me-2"></i>Quick Demo</div>
+            <div class="card-body text-center py-4">
+                <i class="fas fa-robot fa-3x text-info mb-3"></i>
+                <p>Run analysis on existing sensor data to see the system in action.</p>
+                <button class="btn btn-success btn-lg" id="demo-btn">
+                    <i class="fas fa-bolt me-2"></i> Run Demo Analysis
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Results Section (shown after analysis or in view mode) -->
+<div id="results-section" {% if mode == 'upload' %}style="display:none"{% endif %}>
+    {% if mode == 'view' and analysis %}
+    {% set result = analysis.to_dict() %}
+    {% endif %}
+
+    <!-- Status Banner -->
+    <div class="alert alert-{{ 'danger' if (result.severity_level if mode == 'view' else '') in ['Danger', 'Critical'] else 'warning' if (result.severity_level if mode == 'view' else '') in ['Alert', 'Watch'] else 'success' }} border-0 mb-3" id="status-banner"
+        {% if mode == 'upload' %}style="display:none"{% endif %}>
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h5 class="mb-0">
+                    <i class="fas fa-{{ 'exclamation-triangle' if (result.is_anomaly if mode == 'view' else False) else 'check-circle' }} me-2"></i>
+                    <span id="banner-text">{{ ('FAULT DETECTED: ' + result.fault_type) if mode == 'view' and result.is_anomaly else 'System Normal' }}</span>
+                </h5>
+            </div>
+            <div>
+                <span class="badge bg-dark fs-6 me-2" id="banner-severity">{{ result.severity_level if mode == 'view' else '' }}</span>
+                <span class="badge bg-dark fs-6" id="banner-confidence">{{ "%.1f%%"|format(result.fault_confidence * 100) if mode == 'view' and result.fault_confidence else '' }}</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <!-- AI Diagnosis Report -->
+        <div class="col-lg-7">
+            <div class="card bg-dark border-info">
+                <div class="card-header bg-info bg-opacity-10">
+                    <i class="fas fa-robot me-2 text-info"></i><strong>AI Diagnostic Report</strong>
+                </div>
+                <div class="card-body" id="diagnosis-content">
+                    {% if mode == 'view' and result %}
+                    <p class="lead">{{ result.diagnosis_summary }}</p>
+
+                    {% if result.likely_causes %}
+                    <h6 class="text-warning mt-3"><i class="fas fa-search me-1"></i> Likely Causes</h6>
+                    <ul class="list-unstyled ms-3">
+                        {% for cause in result.likely_causes %}
+                        <li class="mb-1"><i class="fas fa-chevron-right text-muted me-2 small"></i>{{ cause }}</li>
+                        {% endfor %}
+                    </ul>
+                    {% endif %}
+
+                    {% if result.recommended_actions %}
+                    <h6 class="text-success mt-3"><i class="fas fa-tools me-1"></i> Recommended Actions</h6>
+                    <ol class="ms-3">
+                        {% for action in result.recommended_actions %}
+                        <li class="mb-1">{{ action }}</li>
+                        {% endfor %}
+                    </ol>
+                    {% endif %}
+
+                    <div class="mt-3 pt-3 border-top border-secondary d-flex gap-2">
+                        <button class="btn btn-warning" onclick="createTaskFromAnalysis({{ result.id }})">
+                            <i class="fas fa-clipboard-list me-1"></i> Create Task
+                        </button>
+                    </div>
+                    {% else %}
+                    <p class="text-muted text-center py-3">Run an analysis to see the diagnostic report.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Features & Scores -->
+        <div class="col-lg-5">
+            <div class="card bg-dark border-secondary mb-3">
+                <div class="card-header"><i class="fas fa-gauge me-2"></i>Anomaly Score</div>
+                <div class="card-body">
+                    <div class="progress" style="height: 30px;">
+                        <div class="progress-bar" id="anomaly-gauge"
+                             role="progressbar"
+                             style="width: {{ (result.anomaly_score * 100) if mode == 'view' and result.anomaly_score else 0 }}%;
+                                    background-color: {{ '#28a745' if mode == 'view' and result.anomaly_score and result.anomaly_score < 0.5 else '#dc3545' }}"
+                             >{{ "%.1f%%"|format(result.anomaly_score * 100) if mode == 'view' and result.anomaly_score else '0%' }}</div>
+                    </div>
+                    <div class="d-flex justify-content-between mt-1 small text-muted">
+                        <span>Normal</span><span>Threshold (50%)</span><span>Anomalous</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card bg-dark border-secondary mb-3">
+                <div class="card-header"><i class="fas fa-thermometer-half me-2"></i>Severity Level</div>
+                <div class="card-body">
+                    <div class="d-flex gap-1" id="severity-bar">
+                        {% for level in ['Normal', 'Watch', 'Alert', 'Danger', 'Critical'] %}
+                        <div class="flex-fill text-center p-2 rounded severity-block severity-{{ level|lower }} {{ 'active-severity' if mode == 'view' and result and result.severity_level == level else 'opacity-25' }}">
+                            <small>{{ level }}</small>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="card bg-dark border-secondary">
+                <div class="card-header"><i class="fas fa-list-ol me-2"></i>Key Features</div>
+                <div class="card-body p-0">
+                    <table class="table table-dark table-sm mb-0" id="features-table">
+                        <tbody>
+                            {% if mode == 'view' and result and result.features %}
+                            {% for key, val in result.features.items() %}
+                            {% if not key.startswith('env_') and not key.endswith('_energy') %}
+                            <tr><td class="text-muted">{{ key }}</td><td class="text-end font-monospace">{{ "%.6f"|format(val) }}</td></tr>
+                            {% endif %}
+                            {% endfor %}
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Task Creation Modal -->
+<div class="modal fade" id="taskModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content bg-dark border-secondary">
+            <div class="modal-header"><h5 class="modal-title">Create Maintenance Task</h5></div>
+            <div class="modal-body">
+                <form id="task-form">
+                    <input type="hidden" id="task-analysis-id">
+                    <div class="mb-3">
+                        <label class="form-label">Assign Worker</label>
+                        <select class="form-select" id="task-worker">
+                            <option value="">-- Leave Unassigned --</option>
+                            {% for w in workers %}
+                            <option value="{{ w.id }}">{{ w.name }} - {{ w.specialization or w.role }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Priority</label>
+                        <select class="form-select" id="task-priority">
+                            <option value="routine">Routine</option>
+                            <option value="soon">Soon</option>
+                            <option value="urgent">Urgent</option>
+                            <option value="immediate">Immediate</option>
+                        </select>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-warning" onclick="submitTask()">Create Task</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+{% if mode == 'upload' %}
+document.getElementById('demo-btn').addEventListener('click', async function() {
+    this.disabled = true;
+    this.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Analyzing...';
+    try {
+        const turbineId = document.getElementById('turbine-select').value;
+        const resp = await fetch('/api/demo/run', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({turbine_id: parseInt(turbineId)})
+        });
+        const data = await resp.json();
+        displayResults(data);
+    } catch(e) {
+        alert('Analysis failed: ' + e.message);
+    }
+    this.disabled = false;
+    this.innerHTML = '<i class="fas fa-bolt me-2"></i> Run Demo Analysis';
+});
+
+document.getElementById('upload-form').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const fileInput = document.getElementById('signal-file');
+    if (!fileInput.files.length) { alert('Select a CSV file'); return; }
+    const formData = new FormData();
+    formData.append('file', fileInput.files[0]);
+    try {
+        const resp = await fetch('/api/analyze', {method: 'POST', body: formData});
+        const data = await resp.json();
+        displayResults(data);
+    } catch(e) { alert('Analysis failed: ' + e.message); }
+});
+
+function displayResults(data) {
+    document.getElementById('results-section').style.display = 'block';
+    const banner = document.getElementById('status-banner');
+    banner.style.display = 'block';
+    const isAnomaly = data.anomaly && data.anomaly.is_anomalous;
+    banner.className = 'alert border-0 mb-3 alert-' + (
+        data.severity && ['Danger','Critical'].includes(data.severity.label) ? 'danger' :
+        data.severity && ['Alert','Watch'].includes(data.severity.label) ? 'warning' : 'success'
+    );
+    document.getElementById('banner-text').textContent = isAnomaly ?
+        'FAULT DETECTED: ' + data.fault.type : 'System Normal - No Faults Detected';
+    document.getElementById('banner-severity').textContent = data.severity ? data.severity.label : '';
+    document.getElementById('banner-confidence').textContent = data.fault ?
+        (data.fault.confidence * 100).toFixed(1) + '%' : '';
+
+    const gauge = document.getElementById('anomaly-gauge');
+    const score = data.anomaly ? data.anomaly.score * 100 : 0;
+    gauge.style.width = score + '%';
+    gauge.textContent = score.toFixed(1) + '%';
+    gauge.style.backgroundColor = score >= 50 ? '#dc3545' : '#28a745';
+
+    const severityBlocks = document.querySelectorAll('.severity-block');
+    severityBlocks.forEach(b => {
+        b.classList.remove('active-severity');
+        b.classList.add('opacity-25');
+    });
+    if (data.severity) {
+        const activeBlock = document.querySelector('.severity-' + data.severity.label.toLowerCase());
+        if (activeBlock) {
+            activeBlock.classList.add('active-severity');
+            activeBlock.classList.remove('opacity-25');
+        }
+    }
+
+    const tbody = document.querySelector('#features-table tbody');
+    tbody.innerHTML = '';
+    if (data.features) {
+        for (const [key, val] of Object.entries(data.features)) {
+            if (!key.startsWith('env_') && !key.endsWith('_energy')) {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td class="text-muted">${key}</td><td class="text-end font-monospace">${parseFloat(val).toFixed(6)}</td>`;
+                tbody.appendChild(tr);
+            }
+        }
+    }
+
+    const dc = document.getElementById('diagnosis-content');
+    let html = '<p class="lead">' + (data.diagnosis ? data.diagnosis.summary : 'No diagnosis available') + '</p>';
+    if (data.diagnosis && data.diagnosis.likely_causes && data.diagnosis.likely_causes.length) {
+        html += '<h6 class="text-warning mt-3"><i class="fas fa-search me-1"></i> Likely Causes</h6><ul class="list-unstyled ms-3">';
+        data.diagnosis.likely_causes.forEach(c => {
+            html += '<li class="mb-1"><i class="fas fa-chevron-right text-muted me-2 small"></i>' + c + '</li>';
+        });
+        html += '</ul>';
+    }
+    if (data.diagnosis && data.diagnosis.recommended_actions && data.diagnosis.recommended_actions.length) {
+        html += '<h6 class="text-success mt-3"><i class="fas fa-tools me-1"></i> Recommended Actions</h6><ol class="ms-3">';
+        data.diagnosis.recommended_actions.forEach(a => {
+            html += '<li class="mb-1">' + a + '</li>';
+        });
+        html += '</ol>';
+    }
+    if (data.analysis_id) {
+        html += '<div class="mt-3 pt-3 border-top border-secondary"><button class="btn btn-warning" onclick="createTaskFromAnalysis(' + data.analysis_id + ')"><i class="fas fa-clipboard-list me-1"></i> Create Task</button></div>';
+    }
+    dc.innerHTML = html;
+}
+{% endif %}
+
+function createTaskFromAnalysis(analysisId) {
+    document.getElementById('task-analysis-id').value = analysisId;
+    new bootstrap.Modal(document.getElementById('taskModal')).show();
+}
+
+async function submitTask() {
+    const analysisId = parseInt(document.getElementById('task-analysis-id').value);
+    const workerId = document.getElementById('task-worker').value;
+    const priority = document.getElementById('task-priority').value;
+    const body = {analysis_id: analysisId, priority: priority};
+    if (workerId) body.worker_id = parseInt(workerId);
+    const resp = await fetch('/api/tasks', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body)
+    });
+    if (resp.ok) {
+        bootstrap.Modal.getInstance(document.getElementById('taskModal')).hide();
+        alert('Task created successfully!');
+    }
+}
+</script>
+{% endblock %}
